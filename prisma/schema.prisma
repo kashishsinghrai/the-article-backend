@@ -1,0 +1,101 @@
+// Database Configuration
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// --- ENUMS ---
+
+enum RequestStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+// --- MODELS ---
+
+/**
+ * User Identity and Network Profile
+ */
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  password      String
+  full_name     String?
+  username      String    @unique
+  serial_id     String    @unique
+  role          String    @default("user")
+  avatar_url    String?
+  bio           String?   @default("New member of the Articles Network.")
+  budget        Int       @default(150)
+  created_at    DateTime  @default(now())
+
+  // Content Relations
+  articles      Article[]
+  comments      Comment[]
+
+  // Networking/Chat Relations
+  // We use specific relation names to distinguish between sent and received requests
+  sent_requests     ChatRequest[] @relation("SentHandshakes")
+  received_requests ChatRequest[] @relation("ReceivedHandshakes")
+}
+
+/**
+ * Article Dispatch Model
+ */
+model Article {
+  id           String    @id @default(uuid())
+  title        String
+  content      String
+  category     String
+  image_url    String?
+  hashtags     String[]
+  is_private   Boolean   @default(false)
+  likes_count  Int       @default(0)
+  created_at   DateTime  @default(now())
+
+  // Relations
+  author       User      @relation(fields: [author_id], references: [id], onDelete: Cascade)
+  author_id    String
+  comments     Comment[]
+}
+
+/**
+ * Engagement Notes / Comments on Articles
+ */
+model Comment {
+  id          String   @id @default(uuid())
+  text        String
+  created_at  DateTime @default(now())
+
+  // Relations
+  article     Article  @relation(fields: [article_id], references: [id], onDelete: Cascade)
+  article_id  String
+  user        User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  user_id     String
+}
+
+/**
+ * Peer-to-Peer Connection Handshake (Chat Request)
+ * Unique constraint ensures only ONE active request state exists per pair of nodes.
+ */
+model ChatRequest {
+  id        String        @id @default(uuid())
+  from_id   String
+  to_id     String
+  status    RequestStatus @default(PENDING)
+  created_at DateTime     @default(now())
+  updated_at DateTime     @updatedAt
+
+  // Relations
+  from_node User @relation("SentHandshakes", fields: [from_id], references: [id], onDelete: Cascade)
+  to_node   User @relation("ReceivedHandshakes", fields: [to_id], references: [id], onDelete: Cascade)
+
+  // This ensures that user A cannot send multiple requests to user B. 
+  // They can only update the status of the existing record (upsert).
+  @@unique([from_id, to_id])
+}
